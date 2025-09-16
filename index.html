@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Compteur de pas</title>
+  <meta name="theme-color" content="#0ea5e9" />
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <style>
+    :root { --bg:#0b1220; --panel:#0f172a; --muted:#94a3b8; --text:#e2e8f0; --accent:#38bdf8; }
+    * { box-sizing:border-box; margin:0; padding:0 }
+    html, body { height:100%; }
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background: radial-gradient(1200px 600px at 70% -10%, #0b3b5b 0%, transparent 60%), var(--bg);
+      color:var(--text);
+      display:flex; align-items:center; justify-content:center;
+      min-height:100vh; min-height:100dvh;
+      padding:16px;
+      -webkit-user-select:none; user-select:none;
+    }
+    .app { width:min(680px, 100%); background:linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02)); border:1px solid rgba(255,255,255,0.08); border-radius:24px; box-shadow: 0 20px 50px rgba(0,0,0,.35); overflow:hidden }
+    header { padding:20px 24px; background:linear-gradient(90deg, rgba(56,189,248,.2), rgba(129,140,248,.15)); border-bottom:1px solid rgba(255,255,255,0.08); display:flex; align-items:center; gap:12px }
+    header .dot { width:12px; height:12px; border-radius:50%; background:var(--accent); box-shadow:0 0 16px var(--accent) }
+    header h1 { font-size:20px; margin:0; letter-spacing:.2px }
+    .grid { display:grid; grid-template-columns: 1fr; gap:12px; padding:16px }
+    @media (min-width: 640px) { .grid { grid-template-columns: 1fr 1fr } }
+    .card { background:var(--panel); border:1px solid rgba(255,255,255,0.06); border-radius:18px; padding:16px; position:relative }
+    .hint { color:var(--muted); font-size:14px; line-height:1.35 }
+    .value { font-size:56px; font-weight:800; letter-spacing:.5px; margin:6px 0 0 }
+    .row { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+    .row > * { flex:1 }
+    button, select, input[type="range"] { appearance:none; -webkit-appearance:none; }
+    button { background:linear-gradient(180deg, #1f94c9, #0ea5e9); color:#07131d; border:none; font-weight:700; padding:14px 16px; border-radius:14px; cursor:pointer; box-shadow: 0 8px 20px rgba(14,165,233,.35); transition: transform .08s ease }
+    button.secondary { background:transparent; color:var(--text); border:1px solid rgba(148,163,184,.35); box-shadow:none }
+    button:active { transform: translateY(1px) }
+    button[disabled] { opacity:.6; pointer-events:none }
+    .slider { display:grid; grid-template-columns: 1fr max-content; gap:12px; align-items:center; font-size:14px; color:var(--muted) }
+    input[type="range"] { width:100% }
+    .status { font-size:13px; color:var(--muted); margin-top:8px }
+    .footer { padding:6px 16px 18px; text-align:center; color:var(--muted); font-size:12px }
+    .badge { display:inline-flex; gap:6px; align-items:center; border:1px dashed rgba(148,163,184,.35); padding:6px 10px; border-radius:999px }
+    .pill { font-size:12px; color:#07131d; background:var(--accent); padding:4px 8px; border-radius:999px; font-weight:800; letter-spacing:.2px }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace }
+  </style>
+</head>
+<body>
+  <main class="app" role="main">
+    <header>
+      <div class="dot" aria-hidden="true"></div>
+      <h1>Compteur de pas</h1>
+    </header>
+    <section class="grid">
+      <div class="card" aria-live="polite">
+        <div class="row" style="align-items:flex-end">
+          <div>
+            <div class="hint">Total</div>
+            <div id="steps" class="value" aria-label="Nombre de pas">0</div>
+          </div>
+          <div style="text-align:right">
+            <div class="pill" id="state">PRÊT</div>
+            <div class="status" id="sensorLabel">Capteur: …</div>
+          </div>
+        </div>
+        <div class="status">Distance ≈ <span id="distance">0.00</span> km · Calories ≈ <span id="calories">0</span> kcal</div>
+      </div>
+      <div class="card">
+        <div class="hint">Contrôles</div>
+        <div class="row" style="margin-top:8px">
+          <button id="startBtn">Démarrer</button>
+          <button id="stopBtn" class="secondary" disabled>Pause</button>
+          <button id="resetBtn" class="secondary">Réinitialiser</button>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <label class="slider">Seuil de base
+            <input id="threshold" type="range" min="0.2" max="2.5" step="0.05" value="0.6" />
+          </label>
+          <label class="slider">Taille de pas (m)
+            <input id="stride" type="range" min="0.4" max="1.0" step="0.01" value="0.72" />
+          </label>
+        </div>
+        <div class="status">Anti‑faux positifs : seuil adaptatif + hystérésis + stationnarité.</div>
+      </div>
+      <div class="card">
+        <div class="hint">Historique (session)</div>
+        <div class="mono" id="log" style="max-height:140px; overflow:auto; white-space:pre-wrap"></div>
+      </div>
+      <div class="card">
+        <div class="hint">Compatibilité</div>
+        <p class="status">iPhone : Réglages → Safari → Avancé → Fonctionnalités expérimentales → <em>Motion &amp; Orientation Access</em>, puis accepter la demande.</p>
+      </div>
+    </section>
+    <div class="footer">
+      <span class="badge">⚠️ Ne remplace pas un dispositif médical</span>
+    </div>
+  </main>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('service-worker.js').catch(()=>{}));
+    }
+  </script>
+  <script>
+  (function(){
+    const stepsEl = document.getElementById('steps');
+    const distanceEl = document.getElementById('distance');
+    const caloriesEl = document.getElementById('calories');
+    const logEl = document.getElementById('log');
+    const stateEl = document.getElementById('state');
+    const sensorLabel = document.getElementById('sensorLabel');
+    const btnStart = document.getElementById('startBtn');
+    const btnStop = document.getElementById('stopBtn');
+    const btnReset = document.getElementById('resetBtn');
+    const thresholdEl = document.getElementById('threshold');
+    const strideEl = document.getElementById('stride');
+
+    let steps = 0, running = false, lastStepAt = 0;
+    let accelListener = null, sensorInstance = null, wakeLock = null;
+    let mean = 0, dev = 0, above = false, stillScore = 0;
+
+    const user = { weightKg: 70 };
+    const BETA = 0.12;
+    const REFRACTORY_MS = 380;
+    const LP_A = 0.02;
+
+    function log(msg){ const t = new Date().toLocaleTimeString(); logEl.textContent = `[${t}] ${msg}
+` + logEl.textContent; }
+    function updateUI(){ stepsEl.textContent = String(steps); const km = (steps * parseFloat(strideEl.value)) / 1000; distanceEl.textContent = km.toFixed(2); const kcal = Math.round(0.5 * user.weightKg * km); caloriesEl.textContent = String(kcal); }
+    function setRunning(v){ running = v; btnStart.disabled = v; btnStop.disabled = !v; stateEl.textContent = v ? 'EN COURS' : 'PAUSE'; }
+    async function requestWakeLock(){ try{ if('wakeLock' in navigator){ wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', ()=> log('Wake Lock libéré')); } }catch(e){} }
+    function releaseWakeLock(){ try{ if(wakeLock){ wakeLock.release(); wakeLock = null; } }catch(e){} }
+    function updateStats(v){ const diff = v - mean; mean += BETA * diff; dev  += BETA * (Math.abs(diff) - dev); }
+    function updateStill(v){ const target = (v < 0.25) ? 1 : 0; stillScore = Math.min(1, Math.max(0, stillScore + (target ? 0.02 : -0.06))); }
+    function isStationary(){ return stillScore > 0.85; }
+    let g = {x:0,y:0,z:0};
+    function removeGravity(ax, ay, az){ g.x = (1-LP_A)*g.x + LP_A*ax; g.y = (1-LP_A)*g.y + LP_A*ay; g.z = (1-LP_A)*g.z + LP_A*az; return { x: ax - g.x, y: ay - g.y, z: az - g.z }; }
+    function stepDetector(mag){
+      const base = parseFloat(thresholdEl.value);
+      const adaptive = mean + Math.max(1.2*dev, base);
+      if (!above && mag > adaptive && !isStationary()) {
+        const now = performance.now();
+        if (now - lastStepAt > REFRACTORY_MS) { steps += 1; lastStepAt = now; updateUI(); }
+        above = true;
+      } else if (above && mag < mean + 0.6*dev) { above = false; }
+    }
+    function processSample(ax, ay, az, linearPreferred=false){
+      let lx=ax, ly=ay, lz=az;
+      if (!linearPreferred){ const lin = removeGravity(ax, ay, az); lx = lin.x; ly = lin.y; lz = lin.z; }
+      const mag = Math.sqrt(lx*lx + ly*ly + lz*lz);
+      updateStats(mag); updateStill(mag); stepDetector(mag);
+    }
+    function onDeviceMotion(e){
+      const a = e.acceleration;
+      const ag = e.accelerationIncludingGravity;
+      if (a && (a.x!=null || a.y!=null || a.z!=null)) { processSample(a.x||0, a.y||0, a.z||0, true); }
+      else if (ag) { processSample(ag.x||0, ag.y||0, ag.z||0, false); }
+    }
+    async function startDeviceMotion(){
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        try { const response = await DeviceMotionEvent.requestPermission(); if (response !== 'granted') { log('Permission capteur refusée sur iOS.'); return false; } }
+        catch (e) { log('Erreur permission iOS: ' + e.message); return false; }
+      }
+      window.addEventListener('devicemotion', onDeviceMotion);
+      accelListener = onDeviceMotion;
+      sensorLabel.textContent = 'Capteur: DeviceMotion';
+      log('DeviceMotion démarré');
+      return true;
+    }
+    async function startGenericSensor(){
+      if ('Accelerometer' in window) {
+        try {
+          const sensor = new Accelerometer({frequency: 50});
+          sensor.addEventListener('reading', () => { processSample(sensor.x||0, sensor.y||0, sensor.z||0, false); });
+          sensor.addEventListener('error', event => { log('Erreur capteur: ' + (event.error?.message || event.error || 'inconnue')); });
+          sensor.start(); sensorInstance = sensor; sensorLabel.textContent = 'Capteur: GenericSensor'; log('GenericSensor démarré'); return true;
+        } catch (e) { log('GenericSensor indisponible: ' + e.message); return false; }
+      }
+      return false;
+    }
+    async function start(){
+      if(running) return;
+      setRunning(true); await requestWakeLock();
+      mean = 0; dev = 0; above = false; stillScore = 0;
+      let started = await startGenericSensor(); if(!started){ started = await startDeviceMotion(); }
+      if(!started){ setRunning(false); releaseWakeLock(); log('Aucun capteur accessible. Essayez un autre navigateur/appareil.'); }
+    }
+    function stop(){
+      if(!running) return;
+      setRunning(false);
+      if(accelListener){ window.removeEventListener('devicemotion', accelListener); accelListener = null; }
+      if(sensorInstance){ try { sensorInstance.stop(); } catch(e){} sensorInstance = null; }
+      releaseWakeLock(); log('Mesure en pause');
+    }
+    function reset(){ steps = 0; lastStepAt = 0; updateUI(); log('Compteur réinitialisé'); }
+    btnStart.addEventListener('click', start); btnStop.addEventListener('click', stop); btnReset.addEventListener('click', reset);
+    window.addEventListener('beforeunload', () => { sessionStorage.setItem('steps', String(steps)); });
+    (function restore(){ const s = sessionStorage.getItem('steps'); if(s){ steps = parseInt(s,10) || 0; updateUI(); } })();
+    document.addEventListener('visibilitychange', ()=>{ if(document.hidden && running){ stop(); } });
+    log('Prêt. Appuyez sur "Démarrer" puis marchez. Installez depuis le navigateur pour l’avoir comme appli.');
+  })();
+  </script>
+</body>
+</html>
